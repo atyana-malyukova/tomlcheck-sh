@@ -1,0 +1,5 @@
+{
+  "max_issues": 40,
+  "quiet_default": 0,
+  "note": "defaults read by bin/tomlcheck"
+}
