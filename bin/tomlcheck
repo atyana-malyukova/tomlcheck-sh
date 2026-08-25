@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# tomlcheck: validate TOML files and report duplicate keys.
+set -u
+
+VERSION="0.2.0"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_FILE="${TOMLCHECK_CONFIG:-$SCRIPT_DIR/../config/tomlcheck.json}"
+
+# shellcheck source=../lib/toml_lint.sh
+. "$SCRIPT_DIR/../lib/toml_lint.sh"
+
+usage() {
+  cat <<'EOF'
+usage: tomlcheck [options] FILE...
+
+Options:
+  -c, --config PATH   read settings from PATH (JSON)
+  -q, --quiet         print only the summary line
+  -h, --help          show this help
+  -v, --version       print the version
+
+Exit codes:
+  0  every file parsed cleanly
+  1  at least one problem was reported
+  2  usage error or unreadable input
+EOF
+}
+
+main() {
+  local quiet=0
+  local max_issues=50
+  local total=0
+  local status=0
+  local file
+  local -a files=()
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -h|--help)
+        usage
+        return 0
+        ;;
+      -v|--version)
+        printf 'tomlcheck %s\n' "$VERSION"
+        return 0
+        ;;
+      -q|--quiet)
+        quiet=1
+        ;;
+      -c|--config)
+        shift
+        if [ "$#" -eq 0 ]; then
+          printf 'tomlcheck: --config requires a path\n' >&2
+          return 2
+        fi
+        CONFIG_FILE="$1"
+        ;;
+      --)
+        shift
+        while [ "$#" -gt 0 ]; do
+          files+=("$1")
+          shift
+        done
+        continue
+        ;;
+      -*)
+        printf 'tomlcheck: unknown option %s\n' "$1" >&2
+        usage >&2
+        return 2
+        ;;
+      *)
+        files+=("$1")
+        ;;
+    esac
+    shift
+  done
+
+  if [ "${#files[@]}" -eq 0 ]; then
+    printf 'tomlcheck: no input files\n' >&2
+    usage >&2
+    return 2
+  fi
+
+  if [ -r "$CONFIG_FILE" ]; then
+    max_issues="$(tc_config_int "$CONFIG_FILE" max_issues 50)"
+  fi
+  TC_MAX="$max_issues"
+  if [ "$quiet" -eq 1 ]; then
+    TC_QUIET=1
+  fi
+
+  for file in "${files[@]}"; do
+    if [ ! -f "$file" ]; then
+      printf 'tomlcheck: cannot read %s\n' "$file" >&2
+      status=2
+      continue
+    fi
+    tc_check_file "$file"
+    if [ "$TC_PROBLEMS" -gt 0 ]; then
+      status=1
+    fi
+    total=$((total + TC_PROBLEMS))
+    TC_PROBLEMS=0
+  done
+
+  if [ "$quiet" -eq 0 ]; then
+    printf 'checked %d file(s), %d problem(s)\n' "${#files[@]}" "$total"
+  fi
+  if [ "$total" -gt 0 ] && [ "$status" -eq 0 ]; then
+    status=1
+  fi
+  return "$status"
+}
+
+main "$@"
+exit $?
